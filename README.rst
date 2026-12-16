@@ -13,6 +13,8 @@ Sciunit
 
 See the `installation and replay guide <docs/portability.md>`_ for same-host
 replay, moving an execution to another machine, and local scratch configuration.
+See the `issues and fixes report <docs/issues-and-fixes.md>`_ for failure modes,
+compatibility details and validation results.
 
 For latest research papers and publications, visit `here <https://radiant-systems-lab.github.io/pubs.html>`_.
 
