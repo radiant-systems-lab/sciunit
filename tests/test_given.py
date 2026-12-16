@@ -15,7 +15,7 @@ class TestGiven(testit.LocalCase):
         assert_equal(r.exception.code, 2)
 
         with assert_raises(SystemExit) as r:
-            testit.sciunit('given', '*', 'repeat', '-x')
+            testit.sciunit('given', 'tmp/no-such-input-*', 'repeat', '-x')
         assert_equal(r.exception.code, 2)
 
         with assert_raises(SystemExit) as r:

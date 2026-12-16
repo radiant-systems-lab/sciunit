@@ -33,10 +33,11 @@ class GivenCommand(CommitMixin, AbstractCommand):
         files, args = globsub(args[0], args[2:])
         # files = list of files or dirs in <glob>
         # args = <execution id> list of args after % + files
-        if not files:
-            raise CommandError('no match')
+        # A malformed repeat option is a usage error even in an empty directory.
         self.name = 'repeat'
         optlist, args = getopt(args, '')
+        if not files:
+            raise CommandError('no match')
 
         with CheckoutContext(args[0], with_manager=True) as (pkgdir, orig, emgr, repo):
             try:
