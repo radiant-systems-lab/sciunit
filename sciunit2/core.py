@@ -3,6 +3,7 @@ from sciunit2.exceptions import CommandError
 from sciunit2.util import Chdir
 from sciunit2.cdelog import open
 import sciunit2.libexec
+from sciunit2.validation import check_source, validate_package
 
 import os
 import shutil
@@ -11,18 +12,20 @@ import subprocess
 
 # capture the execution of commands from cde.log
 def capture(args):
+    check_source(args[0])
     sciunit2.libexec.ptu(args).wait()
-    assert os.path.isdir('cde-package')
+    validate_package('cde-package', capture=True)
     with open('cde-package/cde.log', 'r+') as f:
         f.prepend_cmd(args)
 
 
 # capture the execution of commands from interactive shell
 def shell(env=None):
+    check_source(sciunit2.libexec.scripter.which)
     print('Interactive capturing started; press Ctrl-D to end')
     sciunit2.libexec.ptu([sciunit2.libexec.scripter.which,
                           '-qi', 'cde.stdin'], env=env).wait()
-    assert os.path.isdir('cde-package')
+    validate_package('cde-package', capture=True)
     print('Interactive capturing ended')
     shutil.move('cde.stdin', 'cde-package')
     with open('cde-package/cde.log') as f:
@@ -34,6 +37,7 @@ def shell(env=None):
 
 
 def repeat(pkgdir, orig, newargs):
+    validate_package(pkgdir)
     if newargs:
         if not orig:
             raise CommandError(
@@ -50,7 +54,7 @@ def repeat(pkgdir, orig, newargs):
                 # commands to execute with new arguments
                 f.insert(ls[:1] + newargs)
     try:
-        output = subprocess.check_output(['/bin/sh', 'cde.log'], cwd=pkgdir)
+        output = subprocess.check_output(['/bin/sh', '-e', 'cde.log'], cwd=pkgdir)
     except subprocess.CalledProcessError as exc:
         print(exc.output)
         return exc.returncode

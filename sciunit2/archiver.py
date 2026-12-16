@@ -1,6 +1,7 @@
 # Note: Converted
 
 from sciunit2.util import mkdir_derivedfrom
+from sciunit2.records import LOCK_FILE
 
 import os
 import zipfile2
@@ -18,7 +19,7 @@ def make(directory):
     it = scandir(directory)
     with zipfile2.ZipFile(fn, 'w', zipfile2.ZIP_DEFLATED, low_level=True) as f:
         for entry in it:
-            if entry.is_file():  # hereby skips "cde-package"
+            if entry.name != LOCK_FILE and entry.is_file():  # hereby skips "cde-package"
                 f.write(entry.path, os.path.join(root, entry.name))
     return fn
 

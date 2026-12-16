@@ -1,7 +1,6 @@
 
 from sciunit2.command import AbstractCommand
-from sciunit2.exceptions import CommandLineError, CommandError
-# from sciunit2.records import DBNotFoundError
+from sciunit2.exceptions import CommandLineError
 from sciunit2.util import quoted
 from sciunit2 import timestamp
 import sciunit2.workspace
@@ -26,19 +25,11 @@ class ShowCommand(AbstractCommand):
 
         emgr, repo = sciunit2.workspace.current()
         name = sciunit2.workspace.project(repo.location)
-
-        # if args:
-        if len(args) == 0:
-            raise CommandLineError
-        rev = args[0]
-        e = emgr.get(rev)
-        # else:
-        #     try:
-        #         rev, e = emgr.last()
-        #     except DBNotFoundError:
-        #         raise CommandError('sciunit %r is empty' % name)
-        # if len(args) == 0:
-        #     raise CommandLineError
+        with emgr.shared():
+            if not args:
+                raise CommandLineError
+            rev = args[0]
+            e = emgr.get(rev)
 
         ls = [('id', rev),
               ('sciunit', name),

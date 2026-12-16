@@ -20,7 +20,8 @@ class ListCommand(AbstractCommand):
         if args:
             raise CommandLineError
         emgr, _ = sciunit2.workspace.current()
-        run_listing(emgr)
+        with emgr.shared():
+            run_listing(emgr)
 
 
 def run_listing(emgr):

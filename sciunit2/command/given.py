@@ -38,7 +38,7 @@ class GivenCommand(CommitMixin, AbstractCommand):
         self.name = 'repeat'
         optlist, args = getopt(args, '')
 
-        with CheckoutContext(args[0]) as (pkgdir, orig):
+        with CheckoutContext(args[0], with_manager=True) as (pkgdir, orig, emgr, repo):
             try:
                 de = DetachedExecution(pkgdir)
                 if os.path.isabs(files[0]):
@@ -66,9 +66,6 @@ class GivenCommand(CommitMixin, AbstractCommand):
                 repeat_out = sciunit2.core.repeat(pkgdir, orig, args[1:])
                 if repeat_out != 0:
                     sys.exit(repeat_out)
-        emgr, repo = sciunit2.workspace.current()
-        pkgdir = os.path.join(repo.location, 'cde-package')
-        with emgr.exclusive():
             rev = emgr.add(args[1:])
             self.do_commit(pkgdir, rev, emgr, repo)
             return sys.exit(repeat_out)

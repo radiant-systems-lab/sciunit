@@ -3,19 +3,15 @@ from sciunit2.exceptions import CommandError, MalformedExecutionId
 from sciunit2 import timestamp
 
 import os
-# import fcntl
+import fcntl
 import json
 import re
 import sqlite3
 
-from sqlite3 import Error
-from contextlib import closing
-from tempfile import NamedTemporaryFile
-# import bsddb3
-# DBNotFoundError = bsddb3.db.DBNotFoundError
+from contextlib import closing, contextmanager
 
+LOCK_FILE = ".sciunit.lock"
 
-# contains metadata for a sciunit execution including
 # the executed command, time of execution and its size in bytes
 class Metadata(object):
     __slots__ = '__d'
@@ -61,89 +57,64 @@ class Metadata(object):
 
 # encloses the sciunit database and handles all db operations
 class ExecutionManager(object):
-    # __slots__ = ['__f', '__pending', '__fn']
     __slots__ = ['__f', '__c', '__pending', '__fn']
 
     def __init__(self, location):
-        # old berkeleydb code
-        # self.__fn = os.path.join(location, 'sciunit.db')
-        # self.__f = bsddb3.rnopen(self.__fn)
         self.__fn = os.path.join(location, 'sciunit.db')
-
-        # check if db already exists
-        new_db = not os.path.exists(self.__fn)
-
-        self.__f = sqlite3.connect(self.__fn)
+        self.__f = sqlite3.connect(self.__fn, timeout=1)
         self.__c = self.__f.cursor()
+        self.__c.execute("""CREATE TABLE IF NOT EXISTS revs (
+                id integer primary key autoincrement not null,
+                data text not null
+            )""")
 
-        # if the db is new, we need to init the schema for the db
-        if new_db:
-            self.__f.executescript("""
-            create table revs (
-                id      integer primary key autoincrement not null,
-                data    text not null
-            );
-            """)
-
-            self.__f.commit()
-
-    # closes the database object
     def close(self):
         self.__f.close()
 
-    # places a non-blocking exclusive lock on the database file descriptor
+    @contextmanager
+    def _locked(self, mode):
+        # Coordinate on the persistent project even with different scratch disks.
+        # Never lock the SQLite file itself or unlink the live lock inode.
+        path = os.path.join(os.path.dirname(self.__fn), LOCK_FILE)
+        with closing(self):
+            fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            try:
+                try:
+                    fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise CommandError('project busy, retry after the active operation') from exc
+                yield self
+            finally:
+                os.close(fd)
+
     def exclusive(self):
-        # fcntl.flock(self.__f.db.fd(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return closing(self)
+        return self._locked(fcntl.LOCK_EX)
 
-    # places a non-blocking shared lock on the database file descriptor
     def shared(self):
-        # fcntl.flock(self.__f.db.fd(), fcntl.LOCK_SH | fcntl.LOCK_NB)
-        return closing(self)
+        return self._locked(fcntl.LOCK_SH)
 
-    # adds a new execution id to the database
     def add(self, args):
-        # old berkeleydb code
-        # try:
-        #     newid = self.__f.last()[0] + 1
-        # except DBNotFoundError:
-        #     newid = 1
-        # self.__pending = (newid, Metadata(args))
-        # return self.__to_rev(newid)
-        script = "select max(id) from revs"
-        last_id = 1
+        # Reserve the SQLite writer before selecting the ID, including for
+        # callers using the metadata API outside the CLI locking context.
         try:
-            last_row_id = self.__c.execute(script).fetchone()[0]
-
-            if last_row_id is not None:
-                last_id = last_row_id + 1
-
-        except Error as e:
-            print(e)
-
-        self.__pending = (last_id, Metadata(args))
-        return self.__to_rev(last_id)
+            self.__c.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if 'locked' in str(exc) or 'busy' in str(exc):
+                raise CommandError('project busy, retry later') from exc
+            raise
+        next_id = self.get_last_id() + 1
+        self.__pending = (next_id, Metadata(args))
+        return self.__to_rev(next_id)
 
     def commit(self, size):
-        # __pending is the id, args pair for
-        # the newly added execution via add()
-        k, v = self.__pending   # eid, Metadata
+        k, v = self.__pending
         v.size = size
-        # self.__f[k] = str(v)
-        script = "insert into revs (id,data) values (?,?)"
-        self.__c.execute(script, [str(k),str(v)])
+        self.__c.execute('INSERT INTO revs (id,data) VALUES (?,?)', (k, str(v)))
         self.__f.commit()
-
         return self.__to_rev(k), v
 
     def get_last_id(self):
-        script = "select max(id) from revs"
-        last_row_id = self.__c.execute(script).fetchone()[0]
-
-        if last_row_id is not None:
-            return last_row_id
-        else:
-            return 1
+        return self.__c.execute('SELECT COALESCE(MAX(id),0) FROM revs').fetchone()[0]
 
     def get(self, rev):
         # rev is the execution id in the format e<number>

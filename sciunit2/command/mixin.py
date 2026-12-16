@@ -2,6 +2,7 @@
 from sciunit2.util import quoted
 from sciunit2 import timestamp
 import sciunit2.workspace
+from sciunit2.validation import validate_package
 
 from humanfriendly.terminal.spinners import Spinner
 
@@ -12,6 +13,7 @@ from humanfriendly.terminal.spinners import Spinner
 # to the end-user during the entire time.
 class CommitMixin(object):
     def do_commit(self, pkgdir, rev, emgr, repo):
+        validate_package(pkgdir)
         with Spinner(label='Committing') as sp:
             # adds the execution to de-duplication engine
             sz = repo.checkin(rev, pkgdir, sp)
