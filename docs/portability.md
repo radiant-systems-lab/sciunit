@@ -8,7 +8,7 @@ It has no dependency on a particular home directory or a TerraHydro installation
 
 Use compatible **x86-64 Linux** machines. The supplied wheel uses glibc 2.34+
 and the C++ runtime (GLIBCXX_3.4.22 and CXXABI_1.3.13). The CLI needs Python
-3.9+ (tested with 3.11), /bin/sh, tar and an executable filesystem. PTU needs
+3.9+ (tested with 3.11), /bin/sh, GNU tar and an executable filesystem. PTU needs
 permission to trace the child process. The diff command also needs rsync.
 Use a fresh environment for the CLI. Both builds have the same package version,
 so pip may skip installation over an existing copy. From the download directory:
@@ -53,6 +53,30 @@ For an existing project, use `sciunit open experiment` instead of create.
 Use the execution ID shown by list. Substituting a different command for
 /bin/echo is sufficient. For example, a configured TerraHydro checkout can use
 `sciunit exec python cms.py hindcast --local --config configs/sample/cm_paths.json`.
+
+## Capturing compiled Python functions
+
+Use the usual `sciunit exec` command. Each audit sets `NUMBA_CACHE_DIR` to
+a fresh private directory for the command and its children. This makes
+Numba compile the functions it uses, allowing PTU to record dependencies
+that a warm cache can hide. Compilation may increase capture time. The
+user's existing cache is left in place. Sciunit restores the original
+cache setting in the recorded environment and deletes the private cache.
+An application that overrides this variable itself can bypass isolation.
+
+If an older revision lacks dependencies, capture again on the source
+machine with the updated build. Repeat the new execution ID normally.
+Existing revisions do not gain files from a new Sciunit installation.
+
+### Optional replay before saving
+
+For a noninteractive command that is safe to execute twice, use
+`sciunit exec --verify <executable> [args...]`. Sciunit runs the captured
+command in a disposable copy before committing. A nonzero replay status
+prevents the revision from being saved. Verification uses extra time and
+disk space. It can repeat external effects such as network requests or
+writes to excluded paths. It only checks the exit status on the capture
+machine. Compare application outputs separately.
 
 ## Transfer a capture to a compatible machine
 

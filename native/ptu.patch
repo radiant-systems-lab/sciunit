@@ -328,7 +328,20 @@
  	strace_child = pid = fork();
  	if (pid < 0) {
  		perror("strace: fork");
-@@ -2880,7 +2907,13 @@
+@@ -2479,6 +2506,12 @@
+ 		if (tcp->flags & TCB_EXITING) {
+ #ifdef TCB_GROUP_EXITING
+ 			if (tcp->flags & TCB_GROUP_EXITING) {
++				/* A thread group can be dropped before wait reports
++				   the leader. Keep its exit_group status as a fallback. */
++				if (tcp->pid == strace_child ||
++				    ((tcp->flags & TCB_CLONE_THREAD) && tcp->parent &&
++				     tcp->parent->pid == strace_child))
++					exit_code = tcp->u_arg[0] & 0xff;
+ 				if (handle_group_exit(tcp, 0) < 0)
+ 					return -1;
+ 				continue;
+@@ -2880,7 +2913,13 @@
  			",mkdirat,unlinkat,setxattr,lsetxattr,getxattr,lgetxattr,listxattr,llistxattr,removexattr,lremovexattr" \
  			",connect,accept,listen,close" \
  			",exit_group"
@@ -342,7 +355,7 @@
  	qualify(tmp);
    	free(tmp);
  
-@@ -3065,6 +3098,7 @@
+@@ -3065,6 +3104,7 @@
        printf("total time doing file copying during audit: %.3f\n", audit_time);
      }
  
@@ -350,3 +363,41 @@
  	exit(exit_code);
  }
  
+--- a/strace-4.6/okapi.c
++++ b/strace-4.6/okapi.c
+@@ -865,7 +865,7 @@
+   int inF;
+   int outF;
+   int bytes;
+-  char buf[4096]; // TODO: consider using BUFSIZ if it works better
++  char buf[65536];
+ 
+   //printf("COPY %s %s\n", src_filename, dst_filename);
+ 
+@@ -908,7 +908,25 @@
+ 
+   if (inF >= 0) {
+     while ((bytes = read(inF, buf, sizeof(buf))) > 0) {
+-      write(outF, buf, bytes);
++      int offset = 0;
++      while (offset < bytes) {
++        ssize_t n = write(outF, buf + offset, bytes - offset);
++        if (n < 0 && errno == EINTR) continue;
++        if (n <= 0) {
++          perror("PTU: writing captured file");
++          exit(1);
++        }
++        offset += n;
++      }
++    }
++    // Cache keys can include subsecond source timestamps. Preserve them
++    // on cross-filesystem copies as well as the hard-link fast path.
++    struct stat source, target;
++    if (fstat(inF, &source) == 0 && S_ISREG(source.st_mode) &&
++        fstat(outF, &target) == 0 && S_ISREG(target.st_mode) &&
++        (source.st_dev != target.st_dev || source.st_ino != target.st_ino)) {
++      struct timespec times[2] = {{0, UTIME_OMIT}, source.st_mtim};
++      if (futimens(outF, times) < 0) perror("PTU: preserving captured mtime");
+     }
+     close(inF);
+   }

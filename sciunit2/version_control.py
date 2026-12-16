@@ -1,6 +1,5 @@
 
 from sciunit2.exceptions import CommandError
-from sciunit2.util import quoted_format
 import sciunit2.libexec
 
 import subprocess
@@ -8,7 +7,7 @@ from subprocess import PIPE
 import os
 import shutil
 import errno
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 
 
 # this class maintains the de-duplication engine
@@ -28,28 +27,40 @@ class Vvpkg(object):
     # adds a new execution to the de-duplication engine
     def checkin(self, rev, pkgdir, spinner):
         parent, name = os.path.split(os.path.abspath(pkgdir))
-        # The tracer/replay has exited. Avoid flushing unrelated filesystems.
-        # creates a tar file from dir 'name' in 'parent' dir,
-        # writes it to stdout, then commits it to
-        # de-duplication engine using 'vv' under the 'rev' eid
-        # after reading from stdin
-        cmd = quoted_format('tar cf - -C {1} {2} | {0} commit {3} -',
-                            sciunit2.libexec.vv.which,
-                            parent, name, rev)
-        p = subprocess.Popen(cmd, shell=True, cwd=self.location, stderr=PIPE)
-        # spinner creates a spinning animation as feedback
-        # for users to display indefinite activity
-        while p.poll() is None:
-            spinner.step()
-            spinner.sleep()
-        _, err = p.communicate()
-        if p.returncode == 0:
-            self.cleanup(pkgdir)
-            last_line = err.strip().split(b"\n")[-1]
-            return int(last_line)
-        else:
-            raise CommandError('execution %r already exists' % rev
-                               if self.__found(rev) else err)
+        # PAX retains fractional mtime. Omit volatile times and process IDs
+        # so identical inputs still deduplicate across successive captures.
+        tar = ['tar', '--format=posix',
+               '--pax-option=delete=atime,delete=ctime,exthdr.name=%d/PaxHeaders/%f',
+               '-cf', '-', '-C', parent, name]
+        if self.__found(rev):
+            raise CommandError('execution %r already exists' % rev)
+        # Check both halves of the pipeline before committing metadata.
+        # A temporary file avoids blocking on a full stderr pipe during a spin.
+        with TemporaryFile() as errors, subprocess.Popen(tar, stdout=PIPE) as producer:
+            try:
+                writer = sciunit2.libexec.vv(['commit', rev, '-'], cwd=self.location,
+                                            stdin=producer.stdout, stderr=errors)
+            finally:
+                producer.stdout.close()
+            with writer:
+                while writer.poll() is None:
+                    spinner.step()
+                    spinner.sleep()
+            tar_status = producer.wait()
+            errors.seek(0)
+            message = errors.read().strip()
+        if writer.returncode or tar_status:
+            self.unlink(rev)
+            if writer.returncode:
+                raise CommandError(message.decode(errors='replace') or 'Archive write failed')
+            raise CommandError(f'tar exited with status {tar_status}, no execution saved')
+        try:
+            size = int(message.split(b'\n')[-1])
+        except ValueError as exc:
+            self.unlink(rev)
+            raise CommandError('Invalid archive size, no execution saved') from exc
+        self.cleanup(pkgdir)
+        return size
 
     # brings out the execution identified by 'rev'
     # from the de-duplication engine

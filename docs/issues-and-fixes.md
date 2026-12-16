@@ -133,6 +133,29 @@ directory is cleaned up and the database transaction rolls back. This
 also applies to programs that intentionally return a nonzero status.
 Application writes to the original filesystem are outside the transaction.
 
+PTU also retains the traced program's `exit_group` status if thread
+cleanup finishes before the leader's final wait event. A regression
+test checks that a program with a live worker thread exiting with status
+23 does not create a revision.
+
+### 9. Warm compilation caches could hide dependencies
+
+An audit reused Numba machine code and never opened the compiler modules
+`numba.core.runtime.context` and `numba.core.boxing`. The source modification
+time changed in the capture. On replay Numba invalidated its cache and
+needed those missing imports. The optional `numba_progress` import was
+unrelated. A different CPU can also invalidate a cache entry.
+
+* PTU retains modification times for copied regular files. Sciunit uses
+  POSIX PAX headers to preserve fractional seconds through checkout.
+* Every capture gives Numba an empty cache for the duration of the audit.
+  This records the compilation path without importing Numba into Sciunit
+  or adding library files by name. Other JIT engines can have their own
+  cache settings. Untaken code paths remain outside the trace.
+* The archive writer checks both tar and vv before saving metadata.
+  Optional `exec --verify` tests a disposable replay before saving. See
+  [capture guidance](portability.md#capturing-compiled-python-functions).
+
 ## Other changes and trade-offs
 
 | Area | Change and effect |
@@ -153,7 +176,7 @@ change to the patch triggers a clean PTU build.
 
 | Check | Result |
 |---|---|
-| Targeted Python tests | 30 passed, including five [native tests](../tests/test_native.py) and seven [regression tests](../tests/test_regressions.py) for exclusions, invalid launch paths, failed directory changes and overlapping writers. |
+| Targeted Python tests | 35 passed, including five [audit tests](../tests/test_audit.py), five [native tests](../tests/test_native.py) and seven [regression tests](../tests/test_regressions.py) for exclusions, invalid launch paths, failed directory changes and overlapping writers. |
 | [CLI smoke test](../smoke-test.sh) | Passed with the workspace CLI and an installed wheel. Covered capture, checkout, repeat, commit, diff, local ZIP creation, import, revision removal and default folders. |
 | [Transfer test](../tests/portability.py) | Passed from branch to branch and in both directions between the branch and original CLI. The test changed the original input, replayed, removed the sender directory, imported the ZIP under a different home and checked output contents and path. |
 | TerraHydro hindcast | Two private replays of an existing capture passed, one with its original paths and one with a relocated environment absent from the host. Both returned 0 without library workarounds or logging errors. The original runtime was restored byte for byte. |
@@ -163,7 +186,12 @@ the preserved processed store under the old intermediate name, all eight
 data variables, three coordinates, data timestamps and missing-value masks
 matched exactly. Only the root `created_at` metadata differed. The rename
 fix for new captures was tested separately with a C program that replaces a
-file and moves a directory tree. A new full hindcast capture remains untested.
+file and moves a directory tree. A fresh full hindcast audit also saved
+both Numba compiler modules and retained the source modification time
+through extraction to nanosecond precision. After moving the original
+application directory aside, a clean replay on the same host exited 0
+and regenerated all 36 files. Every data chunk matched byte for byte.
+Only the root creation timestamp differed in the two metadata files.
 
 To repeat the CLI checks, install this branch in a fresh environment and put
 its executable first on PATH. Both builds report the same version. Use a
@@ -173,10 +201,15 @@ Run from the repository root.
 ```bash
 command -v sciunit
 sciunit --version
-python -m unittest -v tests.test_native tests.test_regressions
+python -m unittest -v tests.test_native tests.test_regressions tests.test_audit
 bash smoke-test.sh
 python tests/portability.py
 ```
+
+Set `SCIUNIT_NUMBA_PYTHON` to a Python interpreter with Numba installed
+to include the warm-cache regression. It precompiles a function, records
+it, removes the original source and cache, and verifies the replay result
+and captured compiler dependencies.
 
 For an interoperability check, pass the absolute path of the original
 executable as the final argument to `python tests/portability.py`. The test
