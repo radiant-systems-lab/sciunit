@@ -2,12 +2,12 @@
 import shutil
 import os
 import sys
-from distutils.errors import DistutilsFileError
 from getopt import getopt
 
 import sciunit2.core
 import sciunit2.workspace
 from sciunit2.cdelog import DetachedExecution
+from sciunit2.validation import validate_package
 from sciunit2.command import AbstractCommand
 from sciunit2.command.context import CheckoutContext
 from sciunit2.command.mixin import CommitMixin
@@ -40,6 +40,7 @@ class GivenCommand(CommitMixin, AbstractCommand):
 
         with CheckoutContext(args[0], with_manager=True) as (pkgdir, orig, emgr, repo):
             try:
+                validate_package(pkgdir)
                 de = DetachedExecution(pkgdir)
                 if os.path.isabs(files[0]):
                     dst = de.root_on_host()  # project_dir/cde-package/cde-root

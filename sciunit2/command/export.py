@@ -1,6 +1,8 @@
 
 import os
 import re
+import shutil
+from sciunit2.validation import validate_package
 import subprocess
 import sys
 from tqdm import tqdm
@@ -197,7 +199,8 @@ class ExportCommand(AbstractCommand):
         if len(args) < 1:
             try:
                 emgr, repo = sciunit2.workspace.current()
-                last_id = emgr.get_last_id()
+                with emgr.shared():
+                    last_id = emgr.get_last_id()
                 eid = f'e{last_id}'
                 print(f'Exporting requirements.txt for {eid}')
             except Exception as ex:
@@ -221,10 +224,6 @@ class ExportCommand(AbstractCommand):
             # set the various dir paths
             project_dir = at()
             project_name = project_dir.split('/')[-1]
-            home_dir = cde_pkg_dir + '/cde-root/home/'
-            user_name = os.listdir(home_dir)[0]
-            user_dir = os.path.join(home_dir, user_name)
-            user_dir += '/*'
             data_dir = project_name + '-' + eid
             env_name = 'env_' + data_dir
             output_log = env_name + '.log'
@@ -302,11 +301,9 @@ class ExportCommand(AbstractCommand):
                             output_log)
                         return None
 
-                    # 3. create new folder in cwd and bring all code+data
-                    # in /home/<user> there
-                    _mkdir_p(data_dir)
-                    subprocess.call(
-                        'cp -r ' + user_dir + ' ' + data_dir, shell=True)
+                    # The captured working directory need not live under /home.
+                    source = validate_package(cde_pkg_dir)
+                    shutil.copytree(source, data_dir, dirs_exist_ok=True, symlinks=True)
                     print(
                         "A new virtual environment '" +
                         env_name +

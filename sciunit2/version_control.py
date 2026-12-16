@@ -8,7 +8,7 @@ from subprocess import PIPE
 import os
 import shutil
 import errno
-from backports.tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory
 
 
 # this class maintains the de-duplication engine
@@ -20,12 +20,15 @@ class Vvpkg(object):
     def __init__(self, location):
         self.location = location
 
+    @property
+    def workdir(self):
+        from sciunit2.staging import workdir
+        return workdir(self.location)
+
     # adds a new execution to the de-duplication engine
     def checkin(self, rev, pkgdir, spinner):
         parent, name = os.path.split(os.path.abspath(pkgdir))
-        # Let filesystem settle before trying to tar it up
-        # This avoids "file changed as we read it"
-        os.sync()
+        # The tracer/replay has exited. Avoid flushing unrelated filesystems.
         # creates a tar file from dir 'name' in 'parent' dir,
         # writes it to stdout, then commits it to
         # de-duplication engine using 'vv' under the 'rev' eid
@@ -51,29 +54,16 @@ class Vvpkg(object):
     # brings out the execution identified by 'rev'
     # from the de-duplication engine
     def checkout(self, rev):
-        cmd = quoted_format('{0} checkout {1} - | tar xf -',
-                            sciunit2.libexec.vv.which, rev)
-        p = subprocess.Popen(cmd, shell=True, cwd=self.location, stderr=PIPE)
-        _, err = p.communicate()
-        if p.wait() != 0:
-            raise CommandError('execution %r not found' % rev
-                               if not self.__found(rev) else err)
+        # The archive stays in the project. Only the unpacked tree uses local I/O.
+        from sciunit2.staging import extract
+        extract(self.location, rev, self.workdir)
 
-    def checkout_Diff(self, rev):
-        cmd = quoted_format('{0} checkout {1} - | tar xf -',
-                            sciunit2.libexec.vv.which, rev)
-        temp_repo = os.path.join(self.location, 'cde-package')
-        self.cleanup(temp_repo)
-        p = subprocess.Popen(cmd, shell=True, cwd=self.location, stderr=PIPE)
-        _, err = p.communicate()
-        if p.wait() != 0:
-            raise CommandError('execution %r not found' % rev
-                               if not self.__found(rev) else err)
-        diff_repo = os.path.join(self.location, 'Diff')
-        rev_repo = os.path.join(diff_repo, rev)
-        self._mkdir_p(rev_repo)
-        self.cleanup(os.path.join(rev_repo, 'cde-package'))
-        shutil.move(temp_repo, rev_repo)
+    def checkout_Diff(self, rev, directory):
+        from sciunit2.staging import extract
+        diff = os.path.join(directory, rev)
+        os.makedirs(diff, exist_ok=True)
+        self.cleanup(os.path.join(diff, 'cde-package'))
+        extract(self.location, rev, diff)
 
     def unlink(self, rev):
         try:

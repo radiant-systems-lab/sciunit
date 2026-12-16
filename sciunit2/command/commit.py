@@ -23,7 +23,7 @@ class CommitCommand(CommitMixin, AbstractCommand):
         if args:
             raise CommandLineError
         emgr, repo = sciunit2.workspace.current()  # repo is vvpkg
-        pkgdir = os.path.join(repo.location, 'cde-package')
+        pkgdir = os.path.join(repo.workdir, 'cde-package')
         with emgr.exclusive():
             for cmd in DetachedExecution(pkgdir).getcmd():
                 rev = emgr.add(cmd)

@@ -123,10 +123,6 @@ class ExecutionManager(object):
         return Metadata.fromstring(self.__get(self.__to_id(rev)))
 
     def __get(self, i):
-        # try:
-        #     return self.__f.db.get(i)
-        # except KeyError:
-        #     raise CommandError('execution %r not found' % self.__to_rev(i))
         script = "select * from revs where id = ?"
 
         row = self.__c.execute(script, [i]).fetchone()
@@ -137,131 +133,23 @@ class ExecutionManager(object):
             raise CommandError('execution %r not found' % self.__to_rev(i))
 
     def last(self):
-        # id_, m = self.__f.last()
-        # return self.__to_rev(id_), Metadata.fromstring(m)
-        last_id = self.get_last_id()
-        last_data = self.__get(last_id)
+        rev = self.__to_rev(self.get_last_id())
+        return rev, self.get(rev)
 
-        return self.__to_rev(last_id), Metadata.fromstring(last_data)
-
-    # removes an execution from the database by id
     def delete(self, rev):
-        # try:
-        #     del self.__f[self.__to_id(rev)]
-        # except KeyError:
-        #     pass
-        script = "delete from revs where id = ?"
-        # delete record
-        self.__c.execute(script, [self.__to_id(rev)])
-        self.__f.commit()
+        self.delete_id(self.__to_id(rev))
 
     def delete_id(self, id):
-        script = "delete from revs where id = " + str(id)
-
-        # delete record
-        self.__c.execute(script)
+        self.__c.execute("DELETE FROM revs WHERE id = ?", (id,))
         self.__f.commit()
 
     def deletemany(self, revrange):
-        # bg, ed = self.__to_id_range(revrange)
-        # with closing(self.__f.db.cursor()) as c:
-        #     try:
-        #         if ed is None:
-        #             p = c.last()
-        #             ed = p[0]
-        #         else:
-        #             # XXX set_range not functioning
-        #             try:
-        #                 p = c.set(ed)
-        #             except bsddb3.db.DBError:
-        #                 p = c.last()
-        #
-        #         while not p[0] < bg:
-        #             if not ed < p[0]:
-        #                 c.delete()
-        #                 yield self.__to_rev(p[0])
-        #             p = c.prev()
-        #
-        #     except DBNotFoundError:
-        #         pass
-        bounds = self.__to_id_range(revrange)
-
-        # for ida in bounds:
-        #     self.delete_id(ida)
-        #
-        # for idb in range(bounds[0], bounds[1]):
-        #     self.delete_id(idb)
-
-        for _id in range(bounds[0], bounds[1] + 1):
-            self.delete_id(_id)
+        start, end = self.__to_id_range(revrange)
+        self.__c.execute("DELETE FROM revs WHERE id BETWEEN ? AND ?", (start, end))
+        self.__f.commit()
 
     def sort(self, revls):
-        # ls = list(map(self.__to_id, revls))
-        # d = set(ls)
-        # if len(d) < len(ls):
-        #     raise CommandError('duplicated entries')
-        # mismatched = min(ls)
-        # rename_list = []
-        #
-        # def need_to_rename(from_, to):
-        #     if to != from_:
-        #         rename_list.append((self.__to_rev(from_), self.__to_rev(to)))
-        # # rnopen opens db in Record format file.
-        # # records are accessed in the order they were originally written
-        # with NamedTemporaryFile(dir=os.path.dirname(self.__fn)) as fp:
-        #     guard = closing(bsddb3.rnopen(fp.name, 'w'))
-        #     with guard as tmp:
-        #         self.__for_upto(mismatched,
-        #                         lambda pair: tmp.db.put(pair[0], pair[1]))
-        #         for i in ls:
-        #             j = tmp.db.append(self.__get(i))
-        #             need_to_rename(i, j)
-        #         self.__for_from(mismatched, lambda pair:
-        #                         pair[0] not in d and
-        #                         need_to_rename(pair[0],
-        #                                        tmp.db.append(pair[1])))
-        #
-        #         yield rename_list
-        #         os.rename(fp.name, self.__fn)
-        #         fp.delete = False
-        #         fp._closer.delete = False
-        #         x = self.__f
-        #         self.__f = guard.thing
-        #         guard.thing = x
-        print(revls)
-        # todo
-        pass
-
-    # gets the executions from database with
-    # execution ids from [0-'last').
-    # puts them in the temp dab opened in function 'f'
-    def __for_upto(self, last, f):
-        # with closing(self.__f.db.cursor()) as c:
-        #     try:
-        #         pair = c.first()
-        #         while pair[0] < last:
-        #             f(pair)
-        #             pair = c.next()
-        #     except DBNotFoundError:
-        #         pass
-
-        # todo
-        pass
-
-    # gets the executions from database with
-    # execution ids starting from 'first'
-    def __for_from(self, first, f):
-        # with closing(self.__f.db.cursor()) as c:
-        #     pair = c.set(first)
-        #     while True:
-        #         f(pair)
-        #         try:
-        #             pair = c.next()
-        #         except DBNotFoundError:
-        #             break
-
-        # todo
-        pass
+        raise CommandError("sorting executions is not implemented by this SQLite backend")
 
     @staticmethod
     def __to_rev(id_):
@@ -281,12 +169,5 @@ class ExecutionManager(object):
         return tuple(int(x) if x is not None else x for x in r.groups())
 
     def list(self):
-        # for k, v in self.__f.iteritems():
-        #     yield self.__to_rev(k), Metadata.fromstring(v)
-        # fetch all the executions
-        script = "select * from revs"
-
-        rows = self.__c.execute(script).fetchall()
-
-        for row in rows:
-            yield self.__to_rev(row[0]), Metadata(row[1])
+        for k, v in self.__c.execute("SELECT id, data FROM revs ORDER BY id"):
+            yield self.__to_rev(k), Metadata.fromstring(v)

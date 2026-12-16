@@ -4,10 +4,6 @@ import shutil
 from sciunit2.exceptions import CommandError
 import sciunit2.version_control
 import sciunit2.records
-import sciunit2.archiver
-import sciunit2.ephemeral
-import sciunit2.s3
-import sciunit2.wget
 
 import os
 import shutil
@@ -15,7 +11,6 @@ import re
 import shlex
 import errno
 from urllib.parse import urlparse
-import urllib.request
 import urllib.error
 
 
@@ -60,7 +55,10 @@ def _is_path_component(s):
 
 
 def location_for(name):
-    return os.path.expanduser('~/sciunit/%s' % name)
+    base = os.path.expanduser(os.environ.get('SCIUNIT_HOME') or '~/sciunit')
+    if not os.path.isabs(base):
+        raise CommandError('SCIUNIT_HOME must be an absolute path')
+    return os.path.join(base, name)
 
 
 def create(name, overwrite=False):
@@ -100,10 +98,12 @@ def _delete(name, by):
 
 # opens a sciunit container already created
 def open(s):
+    from sciunit2 import archiver
     _mkdir_p(location_for(''))  # makes sure that sciunit/ is present
     try:
         if urlparse(s).scheme:
-            p = _extract(sciunit2.wget.fetch(s, location_for('wget-tmp')))
+            from sciunit2 import wget
+            p = _extract(wget.fetch(s, location_for('wget-tmp')))
         elif s.endswith('.zip'):
             p = _extract(s)
         elif _is_path_component(s):
@@ -113,7 +113,7 @@ def open(s):
         else:
             raise CommandError('unrecognized source')
 
-    except sciunit2.archiver.BadZipfile as exc:
+    except archiver.BadZipfile as exc:
         raise CommandError(exc)
 
     except urllib.error.HTTPError as exc:
@@ -125,10 +125,11 @@ def open(s):
 
 
 def close(s):
+    from sciunit2 import archiver
     try:
         p = location_for(s)
         shutil.rmtree(location_for(s))
-    except sciunit2.archiver.BadZipfile as exc:
+    except archiver.BadZipfile as exc:
         raise CommandError(exc)
 
     except urllib.error.HTTPError as exc:
@@ -145,7 +146,8 @@ def _save_opened(path):
 
 
 def _remove_opened(path):
-    lines = builtins.open(location_for('.activated'), 'r').readlines()
+    with builtins.open(location_for('.activated')) as active:
+        lines = active.readlines()
     index = lines.index(path + '\n')
     del lines[index]
     with builtins.open(location_for('.activated'), 'w+') as f:
@@ -156,7 +158,8 @@ def _remove_opened(path):
 # extracts contents of zip file 'fn' and
 # returns in a dir
 def _extract(fn):
-    return sciunit2.archiver.extract(fn, _is_path_component, location_for)
+    from sciunit2 import archiver
+    return archiver.extract(fn, _is_path_component, location_for)
 
 
 # returns the location of .activated file in ~/sciunit
@@ -177,7 +180,6 @@ def at():
 
 def current():
     p = at()  # returns directory of the active sciunit project
-    creat_Diff_repo()
     return (sciunit2.records.ExecutionManager(p),
             sciunit2.version_control.Vvpkg(p))
 

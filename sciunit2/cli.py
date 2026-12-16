@@ -1,35 +1,39 @@
 
 from sciunit2.exceptions import CommandLineError, CommandError
-from sciunit2.command.create import CreateCommand
-from sciunit2.command.open import OpenCommand
-from sciunit2.command.exec_ import ExecCommand
-from sciunit2.command.repeat import RepeatCommand
-from sciunit2.command.list import ListCommand
-from sciunit2.command.show import ShowCommand
-from sciunit2.command.given import GivenCommand
-from sciunit2.command.commit import CommitCommand
-from sciunit2.command.rm import RmCommand
-from sciunit2.command.sort import SortCommand
-from sciunit2.command.push import PushCommand
-from sciunit2.command.copy import CopyCommand
-from sciunit2.command.checkout import CheckoutCommand
-from sciunit2.command.post_install import PostInstallCommand
-from sciunit2.command.diff import DiffCommand
-from sciunit2.command.export import ExportCommand
-from sciunit2.command.remove import RemoveCommand
 
 import sys
 from getopt import getopt, GetoptError
 from io import StringIO
 import textwrap
-from importlib.metadata import version as pkg_version
 import os
 import platform
 
-__cmds__ = [CreateCommand, OpenCommand, ExecCommand, RepeatCommand,
-            ListCommand, ShowCommand, GivenCommand, CommitCommand, RmCommand,
-            SortCommand, PushCommand, CopyCommand, PostInstallCommand,
-            DiffCommand, RemoveCommand, ExportCommand, CheckoutCommand]
+from importlib import import_module
+
+_COMMANDS = {
+    'create': ('create', 'CreateCommand'),
+    'open': ('open', 'OpenCommand'),
+    'exec': ('exec_', 'ExecCommand'),
+    'repeat': ('repeat', 'RepeatCommand'),
+    'list': ('list', 'ListCommand'),
+    'show': ('show', 'ShowCommand'),
+    'given': ('given', 'GivenCommand'),
+    'commit': ('commit', 'CommitCommand'),
+    'rm': ('rm', 'RmCommand'),
+    'sort': ('sort', 'SortCommand'),
+    'push': ('push', 'PushCommand'),
+    'copy': ('copy', 'CopyCommand'),
+    'post-install': ('post_install', 'PostInstallCommand'),
+    'diff': ('diff', 'DiffCommand'),
+    'remove': ('remove', 'RemoveCommand'),
+    'export': ('export', 'ExportCommand'),
+    'checkout': ('checkout', 'CheckoutCommand'),
+}
+
+
+def command_class(name):
+    module, cls = _COMMANDS[name]
+    return getattr(import_module('sciunit2.command.' + module), cls)
 
 
 def short_usage(out):
@@ -89,37 +93,34 @@ def _main(args):
         if op == '--help':
             short_usage(sys.stdout)
             print()
-            subcommand_usage(sys.stdout, [cls() for cls in __cmds__])
+            subcommand_usage(sys.stdout, [command_class(k)() for k in _COMMANDS])
             return
         elif op == '--version':
-            print(pkg_version("sciunit2"))
+            from sciunit2 import __version__
+            print(__version__)
             return
         elif op == '--root':  # pragma: no cover
             import sciunit2.workspace
             sciunit2.workspace.location_for = lambda p: os.path.join(v, p)
 
     if args:
-        for cls in __cmds__:
-            if args[0] == cls.name:
-                cmd = cls()
-                try:
-                    r = cmd.run(args[1:])
-                    if r is not None:
-                        sys.stderr.write(cmd.note(r))
-                except CommandLineError:
-                    subcommand_usage(sys.stderr, [cmd])
-                    sys.exit(2)
-                except GetoptError as exc:
-                    err2(cmd.name, exc.msg)
-                    subcommand_usage(sys.stderr, [cmd])
-                    sys.exit(2)
-                except CommandError as exc:
-                    err2(cmd.name, exc)
-                    sys.exit(1)
-                except EOFError:
-                    err1("End of file error!")
-                break
-        else:
+        if args[0] not in _COMMANDS:
             raise GetoptError('subcommand %r unrecognized' % args[0])
+        cmd = command_class(args[0])()
+        try:
+            r = cmd.run(args[1:])
+            if r is not None:
+                sys.stderr.write(cmd.note(r))
+        except CommandLineError:
+            subcommand_usage(sys.stderr, [cmd])
+            sys.exit(2)
+        except GetoptError as exc:
+            err2(cmd.name, exc.msg)
+            sys.exit(2)
+        except CommandError as exc:
+            err2(cmd.name, exc)
+            sys.exit(1)
+        except EOFError:
+            err1("End of file error!")
     else:
         raise CommandLineError

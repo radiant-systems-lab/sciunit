@@ -3,7 +3,7 @@ from sciunit2.exceptions import CommandError
 from sciunit2.util import Chdir
 from sciunit2.cdelog import open
 import sciunit2.libexec
-from sciunit2.validation import check_source, validate_package
+from sciunit2.validation import validate_package
 
 import os
 import shutil
@@ -11,26 +11,24 @@ import subprocess
 
 
 # capture the execution of commands from cde.log
-def capture(args):
-    check_source(args[0])
-    sciunit2.libexec.ptu(args).wait()
-    validate_package('cde-package', capture=True)
-    with open('cde-package/cde.log', 'r+') as f:
+def capture(args, package="cde-package"):
+    sciunit2.libexec.ptu(['-o', package, *args]).wait()
+    validate_package(package, capture=True)
+    with open(os.path.join(package, 'cde.log'), 'r+') as f:
         f.prepend_cmd(args)
 
 
 # capture the execution of commands from interactive shell
-def shell(env=None):
-    check_source(sciunit2.libexec.scripter.which)
+def shell(env=None, package="cde-package"):
     print('Interactive capturing started; press Ctrl-D to end')
-    sciunit2.libexec.ptu([sciunit2.libexec.scripter.which,
+    sciunit2.libexec.ptu(['-o', package, sciunit2.libexec.scripter.which,
                           '-qi', 'cde.stdin'], env=env).wait()
-    validate_package('cde-package', capture=True)
+    validate_package(package, capture=True)
     print('Interactive capturing ended')
-    shutil.move('cde.stdin', 'cde-package')
-    with open('cde-package/cde.log') as f:
+    shutil.move('cde.stdin', package)
+    with open(os.path.join(package, 'cde.log')) as f:
         cd, ls = f
-    with open('cde-package/cde.log', 'w') as f:
+    with open(os.path.join(package, 'cde.log'), 'w') as f:
         f.insert(cd)
         f.printf('{0} -qi /dev/null < {1}\n',
                  ls[0], os.path.relpath('cde.stdin', cd[1]))

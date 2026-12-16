@@ -5,6 +5,7 @@ import sciunit2.workspace
 from sciunit2.util import quoted_format
 
 from getopt import getopt
+from tempfile import TemporaryDirectory
 import os
 import subprocess
 from subprocess import PIPE
@@ -27,27 +28,25 @@ class DiffCommand(AbstractCommand):
         # emgr is ExecutionManager, repo is Vvpkg
         # vvpkg is the de-duplication engine
 
-        # exclusive performs a lock on the berkeleydb instance
         with emgr.exclusive():
-            orig1 = emgr.get(args[0]).cmd
-            # repo.location is the project dir
-            diffdir = os.path.join(repo.location, 'Diff')
-            repo.checkout_Diff(args[0])
-            orig2 = emgr.get(args[1]).cmd
-            repo.checkout_Diff(args[1])
+            emgr.get(args[0])
+            emgr.get(args[1])
+            with TemporaryDirectory(dir=repo.workdir) as diffdir:
+                repo.checkout_Diff(args[0], diffdir)
+                repo.checkout_Diff(args[1], diffdir)
 
-            cmd = quoted_format(
-                'rsync -nai --delete {0}/ {1}/', args[0], args[1])
-            p = subprocess.Popen(
-                cmd,
-                shell=True,
-                cwd=diffdir,
-                stderr=PIPE,
-                stdout=PIPE)
-            out, err = p.communicate()
-            p_return_code = p.wait()
-            if p_return_code != 0:
-                return "error executing diff command!", err
+                cmd = quoted_format(
+                    'rsync -nai --delete {0}/ {1}/', args[0], args[1])
+                p = subprocess.Popen(
+                    cmd,
+                    shell=True,
+                    cwd=diffdir,
+                    stderr=PIPE,
+                    stdout=PIPE)
+                out, err = p.communicate()
+                p_return_code = p.wait()
+                if p_return_code != 0:
+                    return "error executing diff command!", err
 
             # process output by rsync command
             try:

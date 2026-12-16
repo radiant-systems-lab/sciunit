@@ -5,8 +5,8 @@ from sciunit2.records import LOCK_FILE
 
 import os
 import zipfile2
-from zipfile import BadZipfile
-from scandir import scandir
+from zipfile import BadZipfile, ZipFile, ZipInfo, ZIP_DEFLATED
+from shutil import copyfileobj
 from functools import reduce
 
 
@@ -16,11 +16,18 @@ def make(directory):
     p = os.path.normpath(directory)
     fn = p + '.zip'
     root = os.path.basename(p)
-    it = scandir(directory)
-    with zipfile2.ZipFile(fn, 'w', zipfile2.ZIP_DEFLATED, low_level=True) as f:
-        for entry in it:
-            if entry.name != LOCK_FILE and entry.is_file():  # hereby skips "cde-package"
-                f.write(entry.path, os.path.join(root, entry.name))
+    # Larger sequential reads and fast DEFLATE for the deduplicated blob.
+    with ZipFile(fn, 'w', compression=ZIP_DEFLATED, compresslevel=1) as archive:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name == LOCK_FILE or not entry.is_file():
+                    continue
+                name = os.path.join(root, entry.name)
+                info = ZipInfo.from_file(entry.path, name)
+                info.compress_type = ZIP_DEFLATED
+                info._compresslevel = 1
+                with open(entry.path, 'rb') as source, archive.open(info, 'w') as target:
+                    copyfileobj(source, target, 1024 * 1024)
     return fn
 
 

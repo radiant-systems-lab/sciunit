@@ -4,6 +4,7 @@ import os
 import testpath
 
 from tests import testit
+from sciunit2.staging import workdir
 
 
 class TestCheckout(testit.LocalCase):
@@ -32,4 +33,4 @@ class TestCheckout(testit.LocalCase):
 
         testit.sciunit('exec', 'pwd')
         testit.sciunit('checkout', 'e1')
-        assert_true(os.path.isdir('tmp/ok/cde-package'))
+        assert_true(os.path.isdir(os.path.join(workdir('tmp/ok'), 'cde-package')))

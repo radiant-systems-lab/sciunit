@@ -2,7 +2,7 @@
 from sciunit2.command import AbstractCommand
 from sciunit2.command.context import CheckoutContext
 from sciunit2.exceptions import CommandLineError
-import sciunit2.core
+from sciunit2.staging import repeat_and_save
 
 from getopt import getopt
 import sys
@@ -21,4 +21,4 @@ class RepeatCommand(AbstractCommand):
         if not args:
             raise CommandLineError
         with CheckoutContext(args[0]) as (pkgdir, orig):
-            sys.exit(sciunit2.core.repeat(pkgdir, orig, args[1:]))
+            sys.exit(repeat_and_save(pkgdir, args[0], orig, args[1:]))
