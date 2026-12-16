@@ -1,4 +1,4 @@
-"""Local scratch for Sciunit's expanded CDE trees. Archives remain in the project."""
+"""Temporary capture storage and optional local checkouts and output copies."""
 import hashlib
 from functools import lru_cache
 import os
@@ -35,6 +35,9 @@ def scratch_root():
 
 
 def workdir(location):
+    # By default the original CLI and this CLI must see the same checkout.
+    if not os.environ.get('SCIUNIT_SCRATCH'):
+        return location
     # A stable directory lets a later 'commit' find the current local checkout.
     project = Path(location).resolve()
     db = (project / 'sciunit.db').stat()
@@ -72,12 +75,15 @@ def regular_files(root):
 
 def repeat_and_save(pkgdir, rev, orig, args):
     from sciunit2 import core, workspace
+    results = os.environ.get('SCIUNIT_RESULTS')
+    if not results:
+        return core.repeat(pkgdir, orig, args)
+
     root = Path(pkgdir) / 'cde-root'
     from sciunit2.validation import validate_package
     cwd = validate_package(pkgdir)
     project = Path(workspace.at())
-    results = os.environ.get('SCIUNIT_RESULTS')
-    base = Path(results).expanduser() if results else Path.home() / 'sciunit-results'
+    base = Path(results).expanduser()
     if not base.is_absolute() or base.resolve().is_relative_to(Path(pkgdir).resolve()):
         raise CommandError('SCIUNIT_RESULTS must be an absolute path outside the checkout')
     include = []

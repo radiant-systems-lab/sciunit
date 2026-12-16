@@ -7,10 +7,10 @@ import sys
 import tempfile
 
 
-def run(binary, home, cwd, *args, sender=False):
-    env = dict(HOME=str(home), PATH=os.defpath, LANG='C.UTF-8',
-               SCIUNIT_SCRATCH=str(home / ('disk-A' if sender else 'disk-B')),
-               SCIUNIT_RESULTS=str(home / 'saved'))
+def run(binary, home, cwd, *args, sender=False, scratch=False):
+    env = dict(HOME=str(home), PATH=os.defpath, LANG='C.UTF-8')
+    if scratch:
+        env.update(SCIUNIT_SCRATCH=str(home / 'disk-A'), SCIUNIT_RESULTS=str(home / 'saved'))
     if sender:
         env['EXPERIMENT_VALUE'] = 'from-capture'
     cmd = [binary, *args]
@@ -38,7 +38,7 @@ def check(source_cli, destination_cli):
         actual = run(source_cli, a, src, 'exec', '/bin/sh', 'job.sh', sender=True)
         assert actual == expected, actual
         (src / 'data').write_text('wrong-input')
-        same = run(source_cli, a, src, 'repeat', 'e1')
+        same = run(source_cli, a, src, 'repeat', 'e1', scratch=True)
         assert same == expected, same
         run(source_cli, a, src, 'copy', '-n')
         archive = b / 'transfer.zip'
@@ -47,6 +47,10 @@ def check(source_cli, destination_cli):
         run(destination_cli, b, b, 'open', str(archive))
         result = run(destination_cli, b, b, 'repeat', 'e1')
         assert result == expected, result
+        checkout = b / 'sciunit/portability/cde-package/cde-root'
+        output = checkout / src.relative_to('/') / 'prediction.txt'
+        assert output.read_text().strip() == expected, output
+        assert not (b / 'sciunit-results').exists()
         print(f'PASS same host + transfer: {source_cli} -> {destination_cli}')
 
 

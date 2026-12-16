@@ -54,7 +54,7 @@ class Vvpkg(object):
     # brings out the execution identified by 'rev'
     # from the de-duplication engine
     def checkout(self, rev):
-        # The archive stays in the project. Only the unpacked tree uses local I/O.
+        # Only the unpacked tree moves when SCIUNIT_SCRATCH is configured.
         from sciunit2.staging import extract
         extract(self.location, rev, self.workdir)
 

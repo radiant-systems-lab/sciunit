@@ -4,7 +4,6 @@ import os
 import testpath
 
 from tests import testit
-from sciunit2.staging import workdir
 
 
 class TestCheckout(testit.LocalCase):
@@ -32,5 +31,6 @@ class TestCheckout(testit.LocalCase):
         assert_equal(r.exception.code, 1)
 
         testit.sciunit('exec', 'pwd')
-        testit.sciunit('checkout', 'e1')
-        assert_true(os.path.isdir(os.path.join(workdir('tmp/ok'), 'cde-package')))
+        with testpath.modified_env({'SCIUNIT_SCRATCH': ''}):
+            testit.sciunit('checkout', 'e1')
+            assert_true(os.path.isdir('tmp/ok/cde-package'))

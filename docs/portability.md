@@ -1,7 +1,7 @@
 # Sciunit portable CLI
 
-This build is based on Sciunit 6dc4a30. It uses the original project format and
-adds host-local work areas, replay checks, project locking and faster CLI startup.
+This build keeps the version and project layout of Sciunit 6dc4a30. It adds
+optional local checkouts, replay checks, project locking and faster CLI startup.
 It has no dependency on a particular home directory or a TerraHydro installation.
 
 ## Installation
@@ -10,7 +10,8 @@ Use compatible **x86-64 Linux** machines. The supplied wheel uses glibc 2.34+
 and the C++ runtime (GLIBCXX_3.4.22 and CXXABI_1.3.13). The CLI needs Python
 3.9+ (tested with 3.11), /bin/sh, tar and an executable filesystem. PTU needs
 permission to trace the child process. The diff command also needs rsync.
-Use a separate environment for the CLI. On each machine, from the download directory:
+Use a fresh environment for the CLI. Both builds have the same package version,
+so pip may skip installation over an existing copy. From the download directory:
 
 ```bash
 python3 -m venv "$HOME/.venvs/sciunit"
@@ -82,24 +83,34 @@ restore files missing from an older capture.
 
 ## Choosing storage on each host
 
-The defaults work without setting environment variables. Use absolute paths
-for storage locations, and keep them consistent across commands on the same machine.
+By default, `sciunit repeat` and `sciunit checkout` expand the package in
+`~/sciunit/<project>/cde-package/`. Replay outputs appear under `cde-root/`
+at the recorded paths. For instance, a command that wrote `/home/user/job/out.txt`
+will write `~/sciunit/<project>/cde-package/cde-root/home/user/job/out.txt`
+during replay. A new checkout or repeat replaces this working tree. Use
+`sciunit commit` to save changes as a revision before replacing the tree.
+
+All settings below are optional. Use absolute paths for storage locations
+and keep them consistent across commands on the same machine.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| SCIUNIT_HOME | ~/sciunit | Persistent project database and recorded packages |
-| SCIUNIT_SCRATCH | Python temporary directory, falling back to ~/.cache/sciunit if unsuitable | Writable local execution storage |
-| SCIUNIT_RESULTS | ~/sciunit-results | Persistent replay output copies |
+| SCIUNIT_HOME | ~/sciunit | Project database, recorded packages and default checkout |
+| SCIUNIT_SCRATCH | Unset | Move expanded checkouts to a local disk and use it for capture |
+| SCIUNIT_RESULTS | Unset | Save an extra copy of replay outputs under this directory |
 
-* Keep the scratch drive executable and large enough for the expanded package
-  or two packages for diff. PTU ignores /tmp as an input location, but Sciunit
-  can use it as staging storage. A failed capture may leave diagnostic files in
-  the printed scratch directory.
-* Checkout, repeat, export, given and diff use local staging. The most recent
-  checkout remains local for commit. Run `sciunit commit` before another checkout,
-  before changing scratch directories, or before recycling the machine if you
-  need the full modified tree. Use the same CLI for checkout and commit.
-* Repeat prints a unique results path. It saves new or modified regular files,
+* Capture uses the system temporary directory by default, falling back to
+  `~/.cache/sciunit` if needed. PTU ignores /tmp as an input location, but
+  Sciunit can use it as staging storage. A failed capture may leave diagnostic
+  files in the printed scratch directory.
+* For faster replay on network filesystems, set `SCIUNIT_SCRATCH` to a writable
+  directory on an executable local filesystem with space for the expanded
+  package or two packages for diff. This moves the working tree for checkout,
+  repeat, export, given and commit to the printed local path. Diff uses
+  temporary directories there instead of the project's `Diff` folder. Commit
+  changes before switching storage or recycling the machine.
+* Only when `SCIUNIT_RESULTS` is set, repeat prints a unique results path
+  and copies new or modified regular files,
   and the captured working directory's outputs and logs trees by default.
   Set `SCIUNIT_RESULT_DIRS` to a colon-separated list of relative paths to
   retain other complete trees, or set it to an empty string for changes only. Paths under

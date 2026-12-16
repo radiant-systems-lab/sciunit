@@ -17,7 +17,7 @@ def CheckoutContext(rev, *, with_manager=False):
         orig = meta.cmd
         pkgdir = os.path.join(repo.workdir, 'cde-package')
         if shutil.disk_usage(repo.workdir).free < meta.size:
-            raise CommandError('insufficient local disk space for checkout')
+            raise CommandError('insufficient disk space for checkout')
         repo.cleanup(pkgdir)
         repo.checkout(rev)
         yield (pkgdir, orig, emgr, repo) if with_manager else (pkgdir, orig)

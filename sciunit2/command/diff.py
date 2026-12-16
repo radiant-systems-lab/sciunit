@@ -5,6 +5,7 @@ import sciunit2.workspace
 from sciunit2.util import quoted_format
 
 from getopt import getopt
+from contextlib import nullcontext
 from tempfile import TemporaryDirectory
 import os
 import subprocess
@@ -31,7 +32,10 @@ class DiffCommand(AbstractCommand):
         with emgr.exclusive():
             emgr.get(args[0])
             emgr.get(args[1])
-            with TemporaryDirectory(dir=repo.workdir) as diffdir:
+            workdir = repo.workdir
+            directory = (nullcontext(os.path.join(repo.location, 'Diff'))
+                         if workdir == repo.location else TemporaryDirectory(dir=workdir))
+            with directory as diffdir:
                 repo.checkout_Diff(args[0], diffdir)
                 repo.checkout_Diff(args[1], diffdir)
 
