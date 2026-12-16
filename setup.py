@@ -1,73 +1,51 @@
-#!/usr/bin/env python
-import version
-import os
+"""Build a platform-specific wheel. PTU, vv and scripter are Linux programs."""
+from pathlib import Path
+import platform
+import runpy
 import subprocess
-import gzip
 from setuptools import setup, find_packages
 from setuptools.command.build_py import build_py
+from setuptools.command.bdist_wheel import bdist_wheel
+
+NATIVE = ('ptu', 'vv', 'scripter')
 
 
-def localopen(fname):
-    return open(os.path.join(os.path.dirname(__file__), fname))
-
-
-class BuildCommand(build_py):
+class Build(build_py):
     def run(self):
-        subprocess.check_call(['cmake', '-DCMAKE_BUILD_TYPE=Release'])
-        subprocess.check_call(['make', '-j4'])
-        build_py.run(self)
-        libexec_dst = os.path.join(self.build_lib, 'sciunit2', 'libexec')
-        os.makedirs(libexec_dst, exist_ok=True)
-        for binary in ('ptu', 'vv', 'scripter'):
-            src = os.path.join('sciunit2', 'libexec', binary)
-            if os.path.exists(src):
-                self.copy_file(src, os.path.join(libexec_dst, binary))
-        _build_manpage('docs/sciunit.1.rst', 'sciunit.1.gz')
+        if platform.system() != 'Linux' or platform.machine() != 'x86_64':
+            raise RuntimeError('This distribution requires Linux x86_64')
+        if not all((Path('sciunit2/libexec') / name).is_file() for name in NATIVE):
+            subprocess.run(['cmake', '-S', '.', '-B', 'build/native',
+                            '-DCMAKE_BUILD_TYPE=Release'], check=True)
+            subprocess.run(['cmake', '--build', 'build/native', '--parallel', '4'],
+                           check=True)
+            for name in NATIVE:
+                self.copy_file('build/native/sciunit2/libexec/' + name,
+                               'sciunit2/libexec/' + name)
+        super().run()
 
 
-def _build_manpage(src, target):
-    from docutils.core import publish_file
-    from docutils.writers import manpage
+class LinuxWheel(bdist_wheel):
+    def finalize_options(self):
+        super().finalize_options()
+        self.root_is_pure = False
 
-    with gzip.open(target, 'wt') as f:
-        publish_file(source_path=src,
-                     destination=f,
-                     writer=manpage.Writer())
+    def get_tag(self):
+        return 'py3', 'none', 'linux_x86_64'
 
 
 setup(
     name='sciunit2',
-    version=version.get_version(),
-    description='Sciunit command line',
-    author='Raza Ahmad, Zhihao Yuan, Tanu Malik',
-    author_email='tanu@missouri.edu',
-    maintainer='Raza Ahmad',
-    packages=find_packages(),
-    include_package_data=True,
-    zip_safe=False,
-    license='BSD',
-    keywords=['sciunit', 'reproducibility', 'container', 'versioning'],
+    version=runpy.run_path('sciunit2/__init__.py')['__version__'],
+    description='Sciunit CLI with host-local staging and portable project archives',
     url='https://github.com/radiant-systems-lab/sciunit',
-    project_urls={
-        'Homepage': 'https://github.com/radiant-systems-lab/sciunit',
-        'Documentation': 'https://github.com/radiant-systems-lab/sciunit/wiki',
-        'Source': 'https://github.com/radiant-systems-lab/sciunit',
-    },
-    long_description=localopen('README.rst').read(),
-    setup_requires=['docutils'],
-    install_requires=localopen('requirements.txt').readlines(),
-    tests_require=localopen('test-requirements.txt').readlines(),
-    cmdclass={'build_py': BuildCommand},
+    license='BSD',
+    packages=find_packages(include=['sciunit2', 'sciunit2.*']),
+    python_requires='>=3.9',
+    install_requires=Path('requirements.txt').read_text().splitlines(),
     entry_points={'console_scripts': ['sciunit=sciunit2.cli:main']},
-    data_files=[('man/man1', ['sciunit.1.gz'])],
-    package_data={'sciunit2.command.post_install': ['sciunit-completion.*'],
-                  'sciunit2.command.exec_': ['sciunit']},
-    classifiers=[
-        'Development Status :: 4 - Beta',
-        'License :: OSI Approved :: BSD License',
-        'Operating System :: POSIX :: Linux',
-        'Programming Language :: Python :: 3.13',
-        'Programming Language :: Python :: Implementation :: PyPy',
-        'Intended Audience :: Science/Research',
-    ]
+    package_data={'sciunit2.libexec': list(NATIVE),
+                  'sciunit2.command.exec_': ['sciunit'],
+                  'sciunit2.command.post_install': ['sciunit-completion.*']},
+    cmdclass={'build_py': Build, 'bdist_wheel': LinuxWheel},
 )

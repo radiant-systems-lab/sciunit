@@ -1,13 +1,11 @@
 tzlocal
 utcdatetime
 zipfile2
-scandir
 retry
 humanfriendly
 configobj
 hs_restclient
 contextlib2
 tqdm
-backports.tempfile
 boto3
 requests

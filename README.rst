@@ -11,6 +11,9 @@ Sciunit
 `documentation
 <https://github.com/radiant-systems-lab/sciunit/wiki>`_ to learn how to install and use it.
 
+See the `installation and replay guide <docs/portability.md>`_ for same-host
+replay, moving an execution to another machine, and local scratch configuration.
+
 For latest research papers and publications, visit `here <https://radiant-systems-lab.github.io/pubs.html>`_.
 
 Citation

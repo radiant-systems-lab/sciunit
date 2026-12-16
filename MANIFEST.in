@@ -1,7 +1,3 @@
-include README.rst
-include requirements.txt
-include test-requirements.txt
-include CMakeLists.txt
-include docs/*
-recursive-include sciunit2/libexec *
-include RELEASE-VERSION version.py
+include CMakeLists.txt requirements.txt test-requirements.txt smoke-test.sh README.rst docs/portability.md
+recursive-include tests *.py
+include native/*.tar.gz
