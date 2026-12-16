@@ -120,7 +120,11 @@ class Writers(unittest.TestCase):
                         (Path(project) / 'resume').touch()
                         out, err = first.communicate(timeout=30)
                     self.assertEqual(first.returncode, 0, err)
-                self.assertEqual(call('exec', '/bin/echo', 'second').returncode, 0)
+                retry = call('exec', '/bin/echo', 'second')
+                self.assertEqual(retry.returncode, 0, retry.stderr)
+                self.assertEqual(retry.stdout.strip(), 'second')
+                self.assertNotIn('Local capture:', retry.stderr)
+                self.assertNotIn(env['SCIUNIT_SCRATCH'], retry.stderr)
                 self.assertEqual(call('repeat', 'e2').stdout.strip(), 'second')
                 self.assertEqual([line.split()[0] for line in call('list').stdout.splitlines()],
                                  ['e1', 'e2'])

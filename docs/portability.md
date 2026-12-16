@@ -102,7 +102,7 @@ and keep them consistent across commands on the same machine.
 * Capture uses the system temporary directory by default, falling back to
   `~/.cache/sciunit` if needed. PTU ignores /tmp as an input location, but
   Sciunit can use it as staging storage. A failed capture may leave diagnostic
-  files in the printed scratch directory.
+  files in a `sciunit-capture-*` subdirectory of the capture storage location.
 * For faster replay on network filesystems, set `SCIUNIT_SCRATCH` to a writable
   directory on an executable local filesystem with space for the expanded
   package or two packages for diff. This moves the working tree for checkout,

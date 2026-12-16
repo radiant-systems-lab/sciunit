@@ -11,7 +11,6 @@ import sciunit2.workspace
 
 from getopt import getopt
 import os
-import sys
 import tempfile
 from importlib.resources import files
 
@@ -36,7 +35,6 @@ class ExecCommand(CommitMixin, AbstractCommand):
             rev = emgr.add(args)
             work = tempfile.mkdtemp(dir=scratch_root(), prefix='sciunit-capture-')
             package = os.path.join(work, 'cde-package')
-            print('Local capture:', package, file=sys.stderr, flush=True)
             if optlist:
                 standin_fn = str(files(__name__).joinpath('sciunit'))
                 sciunit2.core.shell(package=package, env=path_injection_for(standin_fn))
