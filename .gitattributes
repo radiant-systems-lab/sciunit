@@ -1,0 +1,2 @@
+# Context and removed lines preserve whitespace in the pinned upstream archive.
+native/ptu.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

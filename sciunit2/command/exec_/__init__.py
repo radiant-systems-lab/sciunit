@@ -31,15 +31,13 @@ class ExecCommand(CommitMixin, AbstractCommand):
             raise CommandLineError
         check_source(sciunit2.libexec.scripter.which if optlist else args[0])
         emgr, repo = sciunit2.workspace.current()
-        with emgr.exclusive():
+        with emgr.exclusive(), tempfile.TemporaryDirectory(
+                dir=scratch_root(), prefix='sciunit-capture-') as work:
             rev = emgr.add(args)
-            work = tempfile.mkdtemp(dir=scratch_root(), prefix='sciunit-capture-')
             package = os.path.join(work, 'cde-package')
             if optlist:
                 standin_fn = str(files(__name__).joinpath('sciunit'))
                 sciunit2.core.shell(package=package, env=path_injection_for(standin_fn))
             else:
                 sciunit2.core.capture(args, package)
-            result = self.do_commit(package, rev, emgr, repo)
-            os.rmdir(work)
-            return result
+            return self.do_commit(package, rev, emgr, repo)

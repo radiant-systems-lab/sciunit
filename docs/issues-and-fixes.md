@@ -10,7 +10,7 @@ the default project layout under `~/sciunit/`. Use `git rev-parse HEAD` to
 identify the source revision. For installation, configuration and transfer
 steps, see the [replay guide](portability.md).
 
-## Three reported failures
+## Initial reports
 
 | Symptom on the baseline | Behavior on this branch | What to do |
 |---|---|---|
@@ -74,6 +74,65 @@ writers using older clients that ignore the file lock. For independent
 machines, transfer a finished ZIP. Locking does not make the archive and
 SQLite database a single crash-atomic transaction.
 
+## Additional capture and replay fixes
+
+### 4. Packaged shared libraries could disappear from loader searches
+
+On Linux x86-64, PTU redirected `openat` into the package but omitted
+`newfstatat` from its trace filter. When the original prefix was absent on
+the receiver, the loader could mark a directory as missing and skip it for
+subsequent dependencies. This reproduced the TensorFlow and PyArrow import
+failures as well as a failure in an independent two-library C program.
+
+The [PTU patch](../native/ptu.patch) redirects pathname checks during replay
+and leaves empty-path file descriptor checks alone. It preserves normal
+loader search order. No new library links or `LD_LIBRARY_PATH` settings
+are required. The fix requires the libraries to be in the capture.
+
+### 5. Existing projects carry a copy of PTU
+
+[Runtime selection](../sciunit2/runtime.py) checks the v1 package format,
+x86-64 ELF header, PTU strings and legacy trace filter. For a match,
+Sciunit temporarily installs the corrected runtime at the checkout's
+`cde-exec` path, under the project lock. A `finally` block restores the
+original after success or failure. Other runtime formats keep their own
+executable. This detection is a compatibility check. Only replay trusted
+packages. A forced process kill may require a fresh checkout.
+
+### 6. A renamed directory could retain its temporary name in the archive
+
+PTU copied the destination directory entry but left tracked children at
+the source. For `rename` and `renameat`, capture now moves the mirrored tree
+after the application succeeds. It resolves directory descriptors for each
+operand, directory creation and removal. Replay passes the fourth syscall
+argument in the Linux x86-64 register used by the kernel. A failed mirror
+move causes capture to fail after tracing finishes. The change preserves
+already tracked files and does not scan arbitrary directories for new inputs.
+
+A hindcast wrote postprocessed data to an intermediate Zarr store, removed
+the previous store, then renamed the processed directory. Both application
+logs recorded the rename. A pre-fix checkout still contained the data at
+the intermediate name. Such archives retain their original layout. Compare
+outputs relative to their corresponding stores, including coordinates,
+timestamps and masks. File counts or exit codes alone cannot establish a match.
+
+### 7. Relocated Python could lose time-zone data
+
+A Python build can retain a compiled-in zoneinfo path. When the entry point
+is a Python interpreter under `bin` and its packaged prefix contains
+`share/zoneinfo`, PTU makes that location available through `PYTHONTZPATH`
+during replay, followed by standard system locations. An explicit setting,
+including an empty value, takes precedence. Missing time-zone files still
+need to be captured.
+
+### 8. Failed applications could consume an execution ID
+
+[Capture](../sciunit2/core.py) checks PTU's exit status before packaging.
+A nonzero status returns to the caller without a revision. The capture
+directory is cleaned up and the database transaction rolls back. This
+also applies to programs that intentionally return a nonzero status.
+Application writes to the original filesystem are outside the transaction.
+
 ## Other changes and trade-offs
 
 | Area | Change and effect |
@@ -88,16 +147,23 @@ SQLite database a single crash-atomic transaction.
 
 ## Validation and reproduction
 
-The checks below ran on Linux x86-64 with Python 3.11. The final default
-layout was tested at `3e3f141`. The changes after that revision in this
-report's commit are documentation and its inclusion in the source distribution.
+The checks below ran on Linux x86-64 with Python 3.11. CMake verifies the
+original PTU archive and applies the bundled patch in the build tree. A
+change to the patch triggers a clean PTU build.
 
 | Check | Result |
 |---|---|
-| Targeted Python tests | 25 passed, including seven [regression tests](../tests/test_regressions.py) for exclusions, invalid launch paths, failed directory changes and overlapping writers. |
+| Targeted Python tests | 30 passed, including five [native tests](../tests/test_native.py) and seven [regression tests](../tests/test_regressions.py) for exclusions, invalid launch paths, failed directory changes and overlapping writers. |
 | [CLI smoke test](../smoke-test.sh) | Passed with the workspace CLI and an installed wheel. Covered capture, checkout, repeat, commit, diff, local ZIP creation, import, revision removal and default folders. |
 | [Transfer test](../tests/portability.py) | Passed from branch to branch and in both directions between the branch and original CLI. The test changed the original input, replayed, removed the sender directory, imported the ZIP under a different home and checked output contents and path. |
-| TerraHydro hindcast | An existing capture replayed in an isolated environment on the same host during development. The final layout change still needs a fresh full hindcast capture and replay. |
+| TerraHydro hindcast | Two private replays of an existing capture passed, one with its original paths and one with a relocated environment absent from the host. Both returned 0 without library workarounds or logging errors. The original runtime was restored byte for byte. |
+
+Each hindcast produced 36 Zarr files under the final name. Compared with
+the preserved processed store under the old intermediate name, all eight
+data variables, three coordinates, data timestamps and missing-value masks
+matched exactly. Only the root `created_at` metadata differed. The rename
+fix for new captures was tested separately with a C program that replaces a
+file and moves a directory tree. A new full hindcast capture remains untested.
 
 To repeat the CLI checks, install this branch in a fresh environment and put
 its executable first on PATH. Both builds report the same version. Use a
@@ -107,6 +173,7 @@ Run from the repository root.
 ```bash
 command -v sciunit
 sciunit --version
+python -m unittest -v tests.test_native tests.test_regressions
 bash smoke-test.sh
 python tests/portability.py
 ```

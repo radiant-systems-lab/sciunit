@@ -19,7 +19,7 @@ class TestCommit(testit.LocalCase):
         assert_equal(r.exception.code, 1)
 
         testit.sciunit('create', 'ok')
-        testit.sciunit('exec', 'pwd', '-h')
+        testit.sciunit('exec', 'pwd', '-L')
 
         with assert_raises(SystemExit) as r:
             testit.sciunit('commit')

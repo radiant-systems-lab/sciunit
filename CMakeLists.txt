@@ -10,8 +10,14 @@ set_directory_properties(PROPERTIES EP_BASE build)
 set(_LIBEXEC_DIR ${CMAKE_BINARY_DIR}/sciunit2/libexec)
 file(MAKE_DIRECTORY "${_LIBEXEC_DIR}")
 
+# A patch change must start from a clean copy of the pinned archive.
+set(PTU_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/native/ptu.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PTU_PATCH}")
+file(SHA256 "${PTU_PATCH}" PTU_PATCH_HASH)
 ExternalProject_Add(
   ptu
+  PREFIX "${CMAKE_BINARY_DIR}/ptu-${PTU_PATCH_HASH}"
+  PATCH_COMMAND patch --batch --forward -p1 -i "${PTU_PATCH}"
   # https://github.com/radiant-systems-lab/provenance-to-use at c67135b6ffd8041e7766f474eb692ce44deaa762
   URL "${CMAKE_CURRENT_SOURCE_DIR}/native/ptu.tar.gz"
   URL_HASH SHA256=beb35f3381723f763680f652aabad0f376a8b2db950d90e639f80f627ab898f0

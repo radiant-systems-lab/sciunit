@@ -1,0 +1,352 @@
+--- a/strace-4.6/cde.h
++++ b/strace-4.6/cde.h
+@@ -17,6 +17,7 @@
+  * PUBLIC VARIABLES
+  ******************************************************************************/
+ 
++extern bool Cde_capture_failed;
+ extern char Cde_verbose_mode;    // print cde activity to stdout (-v option)
+ extern char Cde_exec_mode;       // false if auditing, true if running captured app
+ extern char Cde_app_dir[];       // abs path to cde app dir (contains cde-root)
+--- a/strace-4.6/cde.c
++++ b/strace-4.6/cde.c
+@@ -63,6 +63,7 @@
+  * PUBLIC VARIABLES
+  ******************************************************************************/
+ 
++bool Cde_capture_failed = false;
+ char Cde_verbose_mode = 0;    // print cde activity to stdout (-v option)
+ char Cde_exec_mode = 0;       // false if auditing, true if running captured app
+ char Cde_app_dir[MAXPATHLEN]; // abs path to cde app dir (contains cde-root)
+@@ -886,7 +887,7 @@
+     }
+     else {
+       cur_regs.rsi = (long)tcp->childshm;
+-      cur_regs.rcx = (long)(((char*)tcp->childshm) + len1 + 1);
++      cur_regs.r10 = (long)(((char*)tcp->childshm) + len1 + 1);
+     }
+ #endif
+ 
+@@ -924,7 +925,7 @@
+       cur_regs.rsi = (long)tcp->childshm;
+     }
+     else {
+-      cur_regs.rcx = (long)tcp->childshm;
++      cur_regs.r10 = (long)tcp->childshm;
+     }
+ #endif
+ 
+@@ -1191,7 +1192,13 @@
+   issue a warning if filepath is a relative path but dirfd is NOT AT_FDCWD
+ */
+ void CDE_begin_at_fileop(struct tcb* tcp, const char* syscall_name) {
++  if (!tcp->u_arg[1]) return;
+   char* filename = strcpy_from_child(tcp, tcp->u_arg[1]);
++  // Descriptor-only checks (AT_EMPTY_PATH) do not need pathname redirection.
++  if (!filename || !*filename) {
++    free(filename);
++    return;
++  }
+   char* effective_base_dir = tcp->current_dir;
+   char* resolved_dirfd_path = NULL;
+ 
+@@ -2425,142 +2432,73 @@
+   }
+ }
+ 
+-void CDE_end_file_rename(struct tcb* tcp) {
+-  if (Cde_verbose_mode) {
+-    vbprintf("[%d] END rename\n", tcp->pid);
+-  }
+-
+-  if (Cde_exec_mode) {
+-    // empty
+-  }
+-  else {
+-    if (tcp->u_rval == 0) {
+-      char* filename1 = strcpy_from_child(tcp, tcp->u_arg[0]);
+-      char* redirected_filename1 =
+-        redirect_filename_into_cderoot(filename1, tcp->current_dir, tcp);
+-      free(filename1);
+-      // remove original file from cde-root/
+-      if (redirected_filename1) {
+-        unlink(redirected_filename1);
+-        free(redirected_filename1);
++// Resolve each *at operand against its own directory, never an unrelated cwd.
++static char* capture_path(struct tcb* tcp, int index, int dirfd) {
++  char* name = strcpy_from_child(tcp, tcp->u_arg[index]);
++  if (!name) return NULL;
++  char* base = NULL;
++  if (!IS_ABSPATH(name) && dirfd != AT_FDCWD) {
++    base = resolve_dirfd_path(tcp->pid, dirfd);
++    if (!base) {
++      free(name);
++      return NULL;
++    }
++  }
++  char* path = canonicalize_path(name, base ? base : tcp->current_dir);
++  free(base);
++  free(name);
++  return path;
++}
++
++// Only update the mirror after a successful rename. A directory is already
++// populated by earlier file operations. Copying its entry loses the children.
++static void capture_rename(struct tcb* tcp, int src, int dst, int from, int to) {
++  if (Cde_exec_mode || tcp->u_rval != 0 || Prov_no_app_capture) return;
++  char* oldpath = capture_path(tcp, src, from);
++  char* newpath = capture_path(tcp, dst, to);
++  char* oldmirror = NULL;
++  char* newmirror = NULL;
++  if (!oldpath || !newpath || !strcmp(oldpath, newpath)) goto done;
++  if (get_repo_path_id(oldpath) < 0)
++    oldmirror = redirect_filename_into_cderoot(oldpath, tcp->current_dir, tcp);
++  if (get_repo_path_id(newpath) < 0)
++    newmirror = redirect_filename_into_cderoot(newpath, tcp->current_dir, tcp);
++
++  struct stat st;
++  if (oldmirror && !lstat(oldmirror, &st) && S_ISDIR(st.st_mode)) {
++    if (newmirror) {
++      make_mirror_dirs_in_cde_package(newpath, 1);
++      if (rename(oldmirror, newmirror) != 0) {
++        perror("PTU: cannot mirror directory rename");
++        // Finish tracing the application, then refuse the incomplete package.
++        Cde_capture_failed = true;
+       }
+-
+-      // copy the destination file into cde-root/
+-      char* dst_filename = strcpy_from_child(tcp, tcp->u_arg[1]);
+-      copy_file_into_cde_root(dst_filename, tcp->current_dir);
+-      free(dst_filename);
++    }
++  } else {
++    if (oldmirror) unlink(oldmirror);
++    if (newmirror) {
++      // A replaced file can have the same timestamp as the old destination.
++      unlink(newmirror);
++      copy_file_into_cde_root(newpath, tcp->current_dir);
+     }
+   }
++done:
++  free(oldmirror);
++  free(newmirror);
++  free(oldpath);
++  free(newpath);
+ }
+ 
++void CDE_end_file_rename(struct tcb* tcp) {
++  capture_rename(tcp, 0, 1, AT_FDCWD, AT_FDCWD);
++}
+ 
+-// copy-and-paste from file_rename functions above,
+-// except adjusting for linkat signature:
+-//   renameat(int olddirfd, char* oldpath, int newdirfd, char* newpath);
+ void CDE_begin_file_renameat(struct tcb* tcp) {
+-  if (Cde_verbose_mode) {
+-    vbprintf("[%d] BEGIN renameat\n", tcp->pid);
+-  }
+-
+-  char* oldpath = strcpy_from_child(tcp, tcp->u_arg[1]);
+-  char* newpath = strcpy_from_child(tcp, tcp->u_arg[3]);
+-
+-  if (Cde_exec_mode) {
+-    modify_syscall_second_and_fourth_args(tcp);
+-  }
+-  else {
+-    // Determine base directories for each path
+-    char* base_dir1 = tcp->current_dir;
+-    char* base_dir2 = tcp->current_dir;
+-    char* resolved_dirfd1 = NULL;
+-    char* resolved_dirfd2 = NULL;
+-    
+-    // Check first path (oldpath with olddirfd arg[0])
+-    if (!IS_ABSPATH(oldpath) && !IS_DIRFD_CWD(tcp->u_arg[0])) {
+-      resolved_dirfd1 = resolve_dirfd_path(tcp->pid, tcp->u_arg[0]);
+-      if (resolved_dirfd1) {
+-        base_dir1 = resolved_dirfd1;
+-      }
+-    }
+-    
+-    // Check second path (newpath with newdirfd arg[2])
+-    if (!IS_ABSPATH(newpath) && !IS_DIRFD_CWD(tcp->u_arg[2])) {
+-      resolved_dirfd2 = resolve_dirfd_path(tcp->pid, tcp->u_arg[2]);
+-      if (resolved_dirfd2) {
+-        base_dir2 = resolved_dirfd2;
+-      }
+-    }
+-    
+-    char* redirected_oldpath = redirect_filename_into_cderoot(oldpath, base_dir1, tcp);
+-    // first copy the origin file into cde-root/ before trying to rename it
+-    copy_file_into_cde_root(oldpath, base_dir1);
+-
+-    char* redirected_newpath = redirect_filename_into_cderoot(newpath, base_dir2, tcp);
+-
+-    rename(redirected_oldpath, redirected_newpath);
+-
+-    free(redirected_oldpath);
+-    free(redirected_newpath);
+-    if (resolved_dirfd1) free(resolved_dirfd1);
+-    if (resolved_dirfd2) free(resolved_dirfd2);
+-  }
+-
+-  free(oldpath);
+-  free(newpath);
++  if (Cde_exec_mode) modify_syscall_second_and_fourth_args(tcp);
+ }
+ 
+ void CDE_end_file_renameat(struct tcb* tcp) {
+-  if (Cde_verbose_mode) {
+-    vbprintf("[%d] END renameat\n", tcp->pid);
+-  }
+-
+-  if (Cde_exec_mode) {
+-    // empty
+-  }
+-  else {
+-    if (tcp->u_rval == 0) {
+-      char* filename1 = strcpy_from_child(tcp, tcp->u_arg[1]);
+-      char* dst_filename = strcpy_from_child(tcp, tcp->u_arg[3]);
+-      
+-      // Determine base directories for each path
+-      char* base_dir1 = tcp->current_dir;
+-      char* base_dir2 = tcp->current_dir;
+-      char* resolved_dirfd1 = NULL;
+-      char* resolved_dirfd2 = NULL;
+-      
+-      // Check first path (oldpath with olddirfd arg[0])
+-      if (!IS_ABSPATH(filename1) && !IS_DIRFD_CWD(tcp->u_arg[0])) {
+-        resolved_dirfd1 = resolve_dirfd_path(tcp->pid, tcp->u_arg[0]);
+-        if (resolved_dirfd1) {
+-          base_dir1 = resolved_dirfd1;
+-        }
+-      }
+-      
+-      // Check second path (newpath with newdirfd arg[2])
+-      if (!IS_ABSPATH(dst_filename) && !IS_DIRFD_CWD(tcp->u_arg[2])) {
+-        resolved_dirfd2 = resolve_dirfd_path(tcp->pid, tcp->u_arg[2]);
+-        if (resolved_dirfd2) {
+-          base_dir2 = resolved_dirfd2;
+-        }
+-      }
+-      
+-      char* redirected_filename1 =
+-        redirect_filename_into_cderoot(filename1, base_dir1, tcp);
+-      free(filename1);
+-      // remove original file from cde-root/
+-      if (redirected_filename1) {
+-        unlink(redirected_filename1);
+-        free(redirected_filename1);
+-      }
+-
+-      // copy the destination file into cde-root/
+-      copy_file_into_cde_root(dst_filename, base_dir2);
+-      free(dst_filename);
+-      
+-      if (resolved_dirfd1) free(resolved_dirfd1);
+-      if (resolved_dirfd2) free(resolved_dirfd2);
+-    }
+-  }
++  capture_rename(tcp, 1, 3, tcp->u_arg[0], tcp->u_arg[2]);
+ }
+ 
+ 
+@@ -2623,11 +2561,13 @@
+     // directory already exists
+     if ((tcp->u_rval == 0) || (tcp->u_rval == EEXIST)) {
+       // sometimes mkdir is called with a BOGUS argument, so silently skip those cases
+-      char* dirname_arg = strcpy_from_child(tcp, tcp->u_arg[input_buffer_arg_index]);
+-      char* dirname_abspath = canonicalize_path(dirname_arg, tcp->current_dir);
+-      make_mirror_dirs_in_cde_package(dirname_abspath, 0);
+-      free(dirname_abspath);
+-      free(dirname_arg);
++      char* dir = capture_path(tcp, input_buffer_arg_index,
++                               input_buffer_arg_index ? (int)tcp->u_arg[0] : AT_FDCWD);
++      if (dir) {
++        if (!ignore_path(dir, tcp) && get_repo_path_id(dir) < 0)
++          make_mirror_dirs_in_cde_package(dir, 0);
++        free(dir);
++      }
+     }
+   }
+ }
+@@ -2658,11 +2598,13 @@
+   }
+   else {
+     if (tcp->u_rval == 0) {
+-      char* dirname_arg = strcpy_from_child(tcp, tcp->u_arg[input_buffer_arg_index]);
++      char* dirname_arg = capture_path(tcp, input_buffer_arg_index,
++                                       input_buffer_arg_index ? (int)tcp->u_arg[0] : AT_FDCWD);
++      if (!dirname_arg) return;
+       char* redirected_path =
+         redirect_filename_into_cderoot(dirname_arg, tcp->current_dir, tcp);
+       if (redirected_path) {
+-        rmdir(redirected_path);
++        if (get_repo_path_id(dirname_arg) < 0) rmdir(redirected_path);
+         free(redirected_path);
+       }
+       free(dirname_arg);
+--- a/strace-4.6/strace.c
++++ b/strace-4.6/strace.c
+@@ -531,6 +531,32 @@
+ 		sigprocmask(SIG_SETMASK, &empty_set, NULL);
+ }
+ 
++/* A relocated Python can still have its build prefix baked into TZPATH.
++ * Use the recorded interpreter's zoneinfo tree only when it is present.
++ * Respect even an explicitly empty PYTHONTZPATH. */
++static void replay_python_zoneinfo(const char *path, const char *packaged)
++{
++    if (getenv("PYTHONTZPATH") || path[0] != '/') return;
++    const char *name = strrchr(path, '/');
++    if (!name || name - path < 4 || strncmp(name - 4, "/bin", 4) ||
++        strncmp(name + 1, "python", 6))
++        return;
++    const char *suffix = name + 7;
++    if (suffix[strspn(suffix, "0123456789.")]) return;
++    const char *bin = strrchr(packaged, '/');
++    if (!bin || bin - packaged < 4) return;
++    char dir[MAXPATHLEN];
++    int n = snprintf(dir, sizeof dir, "%.*s/share/zoneinfo",
++                     (int)(bin - packaged - 4), packaged);
++    struct stat st;
++    if (n < 0 || (size_t)n >= sizeof dir || stat(dir, &st) || !S_ISDIR(st.st_mode))
++        return;
++    n = snprintf(dir, sizeof dir, "%.*s/share/zoneinfo:/usr/share/zoneinfo:"
++                 "/usr/lib/zoneinfo:/usr/share/lib/zoneinfo:/etc/zoneinfo",
++                 (int)(name - path - 4), path);
++    if (n >= 0 && (size_t)n < sizeof dir) setenv("PYTHONTZPATH", dir, 0);
++}
++
+ static void
+ startup_child (char **argv)
+ {
+@@ -622,6 +648,7 @@
+ 			progname, filename, path_to_search);
+ 		exit(1);
+ 	}
++	if (Cde_exec_mode) replay_python_zoneinfo(pathname, path_to_search);
+ 	strace_child = pid = fork();
+ 	if (pid < 0) {
+ 		perror("strace: fork");
+@@ -2880,7 +2907,13 @@
+ 			",mkdirat,unlinkat,setxattr,lsetxattr,getxattr,lgetxattr,listxattr,llistxattr,removexattr,lremovexattr" \
+ 			",connect,accept,listen,close" \
+ 			",exit_group"
++	// On Linux x86-64 the loader checks directory existence with newfstatat.
++	// During replay these checks must see the same filesystem as openat.
++#ifdef X86_64
++	char* tmp = strdup(Cde_exec_mode ? SYSCALL_1ST ",newfstatat" : SYSCALL_1ST);
++#else
+ 	char* tmp = strdup(SYSCALL_1ST);
++#endif
+ 	qualify(tmp);
+   	free(tmp);
+ 
+@@ -3065,6 +3098,7 @@
+       printf("total time doing file copying during audit: %.3f\n", audit_time);
+     }
+ 
++	if (!exit_code && Cde_capture_failed) exit_code = 1;
+ 	exit(exit_code);
+ }
+ 

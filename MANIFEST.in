@@ -1,4 +1,4 @@
 include CMakeLists.txt requirements.txt test-requirements.txt smoke-test.sh README.rst docs/portability.md
 recursive-include tests *.py
-include native/*.tar.gz
+include native/*.tar.gz native/*.patch
 include docs/issues-and-fixes.md

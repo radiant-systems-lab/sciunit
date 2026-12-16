@@ -23,7 +23,7 @@ sciunit --version
 If using the source archive instead, extract it and run
 `"$HOME/.venvs/sciunit/bin/python" -m pip install .` inside the extracted
 directory. Building needs CMake 3.13+, make, C and C++ compilers, Linux headers
-and coreutils. Native source archives are included with checksums and upstream
+and coreutils, plus GNU patch. Native source archives are included with checksums and upstream
 revisions in CMakeLists.txt. Building the CLI locally does not rebuild the
 executables inside an existing capture. Python installation may need package
 index access. Packages installed in the CLI environment can differ from those
@@ -43,6 +43,11 @@ sciunit exec /bin/echo hello
 sciunit list
 sciunit repeat e1
 ```
+
+When PTU returns a nonzero status, Sciunit reports the failure without
+saving an execution or consuming an ID. Check the exit code before using the
+next execution ID. A failed application may still have written files outside
+the package.
 
 For an existing project, use `sciunit open experiment` instead of create.
 Use the execution ID shown by list. Substituting a different command for
@@ -81,6 +86,24 @@ compatible. Network services, devices, excluded files and resources that the
 recorded execution never accessed may still be needed on B. Replay cannot
 restore files missing from an older capture.
 
+### Replaying an older project
+
+Install this branch on the receiving machine. When upgrading an existing
+installation with the same version, use
+`python -m pip install --force-reinstall --no-deps ./sciunit2-*.whl` in
+the CLI environment if the dependencies are already installed.
+
+For recognized older Linux x86-64 PTU v1 packages, `repeat` and `given` use
+the installed runtime temporarily in the checkout. Sciunit restores the
+embedded executable when replay returns. New captures include the corrected
+runtime. The original ZIP and saved revision stay unchanged. Running
+`cde.log` directly bypasses the compatibility step.
+
+For programs that rename a directory of results, older captures may have
+stored the tracked files under an intermediate name. Compare the contents
+of the corresponding result trees. Recapture with this build to record
+the corrected directory layout. See the [technical report](issues-and-fixes.md).
+
 ## Choosing storage on each host
 
 By default, `sciunit repeat` and `sciunit checkout` expand the package in
@@ -101,8 +124,8 @@ and keep them consistent across commands on the same machine.
 
 * Capture uses the system temporary directory by default, falling back to
   `~/.cache/sciunit` if needed. PTU ignores /tmp as an input location, but
-  Sciunit can use it as staging storage. A failed capture may leave diagnostic
-  files in a `sciunit-capture-*` subdirectory of the capture storage location.
+  Sciunit can use it as staging storage. Sciunit cleans the temporary capture
+  directory on normal completion and handled errors.
 * For faster replay on network filesystems, set `SCIUNIT_SCRATCH` to a writable
   directory on an executable local filesystem with space for the expanded
   package or two packages for diff. This moves the working tree for checkout,

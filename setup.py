@@ -2,6 +2,7 @@
 from pathlib import Path
 import platform
 import runpy
+import shutil
 import subprocess
 from setuptools import setup, find_packages
 from setuptools.command.build_py import build_py
@@ -14,14 +15,14 @@ class Build(build_py):
     def run(self):
         if platform.system() != 'Linux' or platform.machine() != 'x86_64':
             raise RuntimeError('This distribution requires Linux x86_64')
-        if not all((Path('sciunit2/libexec') / name).is_file() for name in NATIVE):
-            subprocess.run(['cmake', '-S', '.', '-B', 'build/native',
-                            '-DCMAKE_BUILD_TYPE=Release'], check=True)
-            subprocess.run(['cmake', '--build', 'build/native', '--parallel', '4'],
-                           check=True)
-            for name in NATIVE:
-                self.copy_file('build/native/sciunit2/libexec/' + name,
-                               'sciunit2/libexec/' + name)
+        # Let CMake track native inputs, including patches on existing checkouts.
+        subprocess.run(['cmake', '-S', '.', '-B', 'build/native',
+                        '-DCMAKE_BUILD_TYPE=Release'], check=True)
+        subprocess.run(['cmake', '--build', 'build/native', '--parallel', '4'],
+                       check=True)
+        for name in NATIVE:
+            target = Path('sciunit2/libexec') / name
+            shutil.copy2(Path('build/native') / target, target)
         super().run()
 
 

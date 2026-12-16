@@ -3,16 +3,27 @@ from sciunit2.exceptions import CommandError
 from sciunit2.util import Chdir
 from sciunit2.cdelog import open
 import sciunit2.libexec
+from sciunit2.runtime import replay_runtime
 from sciunit2.validation import validate_package
 
 import os
 import shutil
 import subprocess
+import sys
+
+
+def _run_capture(args, **kwargs):
+    status = sciunit2.libexec.ptu(args, **kwargs).wait()
+    if status:
+        code = status if status > 0 else 128 - status
+        print(f'sciunit: capture exited with status {code}, no execution saved',
+              file=sys.stderr)
+        raise SystemExit(code)
 
 
 # capture the execution of commands from cde.log
 def capture(args, package="cde-package"):
-    sciunit2.libexec.ptu(['-o', package, *args]).wait()
+    _run_capture(['-o', package, *args])
     validate_package(package, capture=True)
     with open(os.path.join(package, 'cde.log'), 'r+') as f:
         f.prepend_cmd(args)
@@ -21,8 +32,8 @@ def capture(args, package="cde-package"):
 # capture the execution of commands from interactive shell
 def shell(env=None, package="cde-package"):
     print('Interactive capturing started; press Ctrl-D to end')
-    sciunit2.libexec.ptu(['-o', package, sciunit2.libexec.scripter.which,
-                          '-qi', 'cde.stdin'], env=env).wait()
+    _run_capture(['-o', package, sciunit2.libexec.scripter.which,
+                  '-qi', 'cde.stdin'], env=env)
     validate_package(package, capture=True)
     print('Interactive capturing ended')
     shutil.move('cde.stdin', package)
@@ -52,7 +63,8 @@ def repeat(pkgdir, orig, newargs):
                 # commands to execute with new arguments
                 f.insert(ls[:1] + newargs)
     try:
-        output = subprocess.check_output(['/bin/sh', '-e', 'cde.log'], cwd=pkgdir)
+        with replay_runtime(pkgdir):
+            output = subprocess.check_output(['/bin/sh', '-e', 'cde.log'], cwd=pkgdir)
     except subprocess.CalledProcessError as exc:
         print(exc.output)
         return exc.returncode

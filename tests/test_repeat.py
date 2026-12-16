@@ -37,10 +37,14 @@ class TestRepeat(testit.LocalCase):
         assert_equal(r.exception.code, 0)
 
         testit.sciunit('create', 'ok2')
-        testit.sciunit('exec', 'sh', '-c', 'exit 3')
-
         with assert_raises(SystemExit) as r:
-            testit.sciunit('repeat', 'e1')
+            testit.sciunit('exec', 'sh', '-c', 'exit 3')
+        assert_equal(r.exception.code, 3)
+        assert_false(os.path.exists('tmp/ok2/e1.json'))
+
+        testit.sciunit('exec', 'sh', '-c', 'exit 0')
+        with assert_raises(SystemExit) as r:
+            testit.sciunit('repeat', 'e1', '-c', 'exit 3')
         assert_equal(r.exception.code, 3)
 
         testit.sciunit('open', 'ok')
